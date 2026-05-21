@@ -16,9 +16,9 @@ from fastapi.staticfiles import StaticFiles
 
 from config import settings
 from db.database import init_db
-from routers import dashboard_api, hermes_forward
+from routers import dashboard_api, hermes_forward, owners as owners_router
 from telegram import bot as tg_bot
-from tools.owner_registry import load_registered_owners
+from tools.owner_registry import load_registered_owners, seed_from_env
 
 logging.basicConfig(
     level=getattr(logging, (settings.LOG_LEVEL or "INFO").upper(), logging.INFO),
@@ -29,8 +29,11 @@ log = logging.getLogger("aens")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    load_registered_owners()
     await init_db()
+    seeded = await seed_from_env()
+    if seeded:
+        log.info("Seeded %d owners from .env into DB", seeded)
+    await load_registered_owners()
     loop = asyncio.get_event_loop()
     tg_bot.start_background(loop)
     log.info("AENS Restaurant Agent Hub started on port %s", settings.PORT)
@@ -51,6 +54,7 @@ app.add_middleware(
 
 app.include_router(hermes_forward.router)
 app.include_router(dashboard_api.router)
+app.include_router(owners_router.router)
 
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"

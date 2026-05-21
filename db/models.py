@@ -51,6 +51,20 @@ class AgentTrace(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class RegisteredOwner(Base):
+    """Owners we are allowed to auto-reply to. Editable from the dashboard."""
+
+    __tablename__ = "registered_owners"
+
+    phone: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_name: Mapped[str] = mapped_column(String(120), default="")
+    restaurant_name: Mapped[str] = mapped_column(String(160), default="")
+    city: Mapped[str] = mapped_column(String(80), default="")
+    cuisine_type: Mapped[str] = mapped_column(String(80), default="")
+    source: Mapped[str] = mapped_column(String(20), default="dashboard")  # dashboard | env
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class TelegramPost(Base):
     __tablename__ = "telegram_posts"
 

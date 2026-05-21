@@ -42,8 +42,13 @@ async def text_to_voice_ogg(text: str, lang: Optional[str] = None) -> Optional[s
     try:
         from gtts import gTTS
         from pydub import AudioSegment
+        from pydub.utils import which
     except Exception as exc:  # noqa: BLE001
         log.warning("Voice synthesis disabled (gTTS/pydub not installed): %s", exc)
+        return None
+
+    if not which("ffmpeg"):
+        log.info("Voice synthesis skipped: ffmpeg not found in PATH")
         return None
 
     cleaned = _clean_text(text)

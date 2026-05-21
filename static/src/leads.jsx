@@ -1,35 +1,41 @@
-// Restaurant Leads page — full table with filters + expandable drawer
+// Restaurant Leads page — full table with filters + expandable drawer + add-owner form
 
-const { useState: lUseState, useMemo: lUseMemo } = React;
+const { useState: lUseState, useMemo: lUseMemo, useEffect: lUseEffect } = React;
 
 function Leads(){
   const [intent, setIntent] = lUseState("all");
   const [status, setStatus] = lUseState("all");
   const [q, setQ] = lUseState("");
   const [openId, setOpenId] = lUseState(null);
+  const [leads, setLeads] = lUseState(window.MOCK.LEADS || []);
+  const [showAdd, setShowAdd] = lUseState(false);
+
+  lUseEffect(() => {
+    const onData = () => setLeads([...(window.MOCK.LEADS || [])]);
+    onData();
+    window.addEventListener("aens:data", onData);
+    return () => window.removeEventListener("aens:data", onData);
+  }, []);
 
   const rows = lUseMemo(() => {
-    return window.MOCK.LEADS.filter(r => {
+    return leads.filter(r => {
       if (intent !== "all" && r.intent !== intent) return false;
       if (status !== "all" && r.status !== status) return false;
       if (q) {
         const Q = q.toLowerCase();
-        if (![r.owner, r.restaurant, r.city, r.wa, r.id].some(s => s.toLowerCase().includes(Q))) return false;
+        if (![r.owner, r.restaurant, r.city, r.wa, r.id].some(s => (s || "").toLowerCase().includes(Q))) return false;
       }
       return true;
     });
-  }, [intent, status, q]);
+  }, [intent, status, q, leads]);
 
-  const counts = lUseMemo(() => {
-    const all = window.MOCK.LEADS;
-    return {
-      all: all.length,
-      new: all.filter(r => r.status === "new").length,
-      contacted: all.filter(r => r.status === "contacted").length,
-      hot: all.filter(r => r.status === "hot").length,
-      converted: all.filter(r => r.status === "converted").length,
-    };
-  }, []);
+  const counts = lUseMemo(() => ({
+    all: leads.length,
+    new: leads.filter(r => r.status === "new").length,
+    contacted: leads.filter(r => r.status === "contacted").length,
+    hot: leads.filter(r => r.status === "hot").length,
+    converted: leads.filter(r => r.status === "converted").length,
+  }), [leads]);
 
   return (
     <div className="px-6 py-5 space-y-5" data-screen-label="03 Restaurant Leads">
@@ -41,11 +47,13 @@ function Leads(){
           <div className="text-muted text-[13px] mt-1">{counts.all.toLocaleString()} total · {counts.hot} hot · {counts.new} unhandled new</div>
         </div>
         <div className="flex items-center gap-2">
-          <button className="btn btn-secondary"><IconRefresh size={13}/> Sync from WA</button>
+          <button className="btn btn-secondary" onClick={() => window.AENS_API?.refreshAll()}><IconRefresh size={13}/> Sync from WA</button>
           <button className="btn btn-secondary"><IconDownload size={13}/> Export CSV</button>
-          <button className="btn btn-primary"><IconPlus size={13}/> Add lead</button>
+          <button className="btn btn-primary" onClick={() => setShowAdd(true)}><IconPlus size={13}/> Add WhatsApp Owner</button>
         </div>
       </div>
+
+      {showAdd && <AddOwnerModal onClose={() => setShowAdd(false)} onSaved={() => window.AENS_API?.refreshAll()}/>}
 
       {/* KPI strip */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -129,11 +137,9 @@ function Leads(){
           })}
         </div>
         <div className="px-4 py-3 border-t border-line flex items-center justify-between text-[11.5px] text-muted">
-          <span>Showing <span className="text-fg mono">{rows.length}</span> of <span className="text-fg mono">{window.MOCK.LEADS.length.toLocaleString()}</span></span>
+          <span>Showing <span className="text-fg mono">{rows.length}</span> of <span className="text-fg mono">{leads.length.toLocaleString()}</span></span>
           <div className="flex items-center gap-1">
-            <button className="btn btn-ghost !py-1 !px-2 !text-[11px]">‹ Prev</button>
-            <span className="mono">1 / 86</span>
-            <button className="btn btn-ghost !py-1 !px-2 !text-[11px]">Next ›</button>
+            <span className="mono text-[10.5px] text-muted">live · auto-refresh</span>
           </div>
         </div>
       </div>
@@ -157,16 +163,29 @@ function Segment({ label, value, onChange, options }){
   );
 }
 
-/* ----- Drawer: conversation history ----- */
+/* ----- Drawer: real conversation history from /api/leads/{phone} ----- */
 function LeadDrawer({ lead }){
-  // Generate a small canned conversation per lead
   const intentInfo = intentMap[lead.intent];
-  const convo = [
-    { from:"customer", at: lead.added,            body: lead.first },
-    { from:"agent",    at: lead.added + 3000,     body: greetingFor(lead) },
-    { from:"customer", at: lead.added + 38000,    body: followUpFor(lead) },
-    { from:"agent",    at: lead.added + 41000,    body: answerFor(lead) },
-  ];
+  const [data, setData] = lUseState(null);
+
+  lUseEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const j = await window.AENS_API?.safeJSON(`/api/leads/${lead.phone}`);
+      if (!cancelled) setData(j || { history: [], traces: [] });
+    })();
+    return () => { cancelled = true; };
+  }, [lead.phone]);
+
+  const convo = (data?.history || []).map(m => ({
+    from: m.role === "user" ? "customer" : "agent",
+    at: new Date(m.created_at).getTime(),
+    body: m.content,
+    channel: m.channel,
+  }));
+  if (convo.length === 0) {
+    convo.push({ from: "customer", at: lead.added, body: lead.first || "(no message yet)" });
+  }
   return (
     <div className="bg-[#0c0c0c] border-t border-line">
       <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr]">
@@ -229,23 +248,22 @@ function LeadDrawer({ lead }){
               <Meta k="Venue"   v={lead.restaurant}/>
               <Meta k="City"    v={lead.city}/>
               <Meta k="Added"   v={relTime(lead.added)} mono/>
-              <Meta k="Source"  v="instagram_ad_q2"/>
+              <Meta k="Score"   v={`${lead.score}/10`} mono/>
             </dl>
           </div>
 
           <div>
-            <div className="micro text-muted mb-2">Agent decisions</div>
-            <div className="space-y-1.5">
-              {[
-                { a:"Triage", out:`intent=${lead.intent} · conf=0.94`, ok:true },
-                { a:"Responder", out:"sent: greeting + pricing brief", ok:true },
-                { a:"Broadcast", out:"tg posted · voice 2.4s", ok:true },
-              ].map((s,i) => (
-                <div key={i} className="flex items-center justify-between text-[12px]">
-                  <span className="text-fg">{s.a}</span>
-                  <span className="mono text-[11px] text-acc">{s.out}</span>
+            <div className="micro text-muted mb-2">Agent decisions (live trace)</div>
+            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              {(data?.traces || []).slice(0,6).map((t, i) => (
+                <div key={i} className="flex items-center justify-between text-[12px] gap-2">
+                  <span className="text-fg truncate">{t.agent_name}</span>
+                  <span className="mono text-[11px] text-acc truncate">{t.tool_called || t.thought?.slice(0,40) || "—"}</span>
                 </div>
               ))}
+              {(!data?.traces || data.traces.length === 0) && (
+                <div className="text-[11.5px] text-muted">No traces yet for this lead.</div>
+              )}
             </div>
           </div>
 
@@ -273,22 +291,125 @@ function Meta({ k, v, mono }){
   );
 }
 
-function initials(name){ return name.split(" ").map(p=>p[0]).slice(0,2).join("").toUpperCase(); }
+function initials(name){ return (name||"?").split(" ").map(p=>p[0]).slice(0,2).join("").toUpperCase(); }
 
-function greetingFor(l){
-  if (l.intent === "hot") return `Ciao ${l.owner.split(" ")[0]} — 80 covers/night is well within range. Our team will follow up with exact pricing within 2 hours.`;
-  if (l.intent === "support") return `Sending the latest menu PDF now. Anything else you need?`;
-  return `Hi ${l.owner.split(" ")[0]}, thanks for reaching out about ${l.restaurant}. AENS plans start at €99/mo per location. Want a 10-min demo?`;
+/* ----- Add Owner modal ----- */
+function AddOwnerModal({ onClose, onSaved }){
+  const [phone, setPhone] = lUseState("");
+  const [ownerName, setOwnerName] = lUseState("");
+  const [restaurant, setRestaurant] = lUseState("");
+  const [city, setCity] = lUseState("");
+  const [cuisine, setCuisine] = lUseState("");
+  const [busy, setBusy] = lUseState(false);
+  const [err, setErr] = lUseState("");
+  const [owners, setOwners] = lUseState([]);
+
+  const reloadOwners = async () => {
+    const j = await window.AENS_API?.safeJSON("/api/owners");
+    setOwners(j?.owners || []);
+  };
+  lUseEffect(() => { reloadOwners(); }, []);
+
+  const submit = async () => {
+    setErr("");
+    const digits = (phone || "").replace(/\D/g, "");
+    if (!digits) { setErr("Phone number required (digits only, with country code)"); return; }
+    setBusy(true);
+    try {
+      const r = await fetch("/api/owners", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: digits,
+          owner_name: ownerName.trim(),
+          restaurant_name: restaurant.trim(),
+          city: city.trim(),
+          cuisine_type: cuisine.trim(),
+        }),
+      });
+      if (!r.ok) {
+        const t = await r.text();
+        throw new Error(t || `HTTP ${r.status}`);
+      }
+      setPhone(""); setOwnerName(""); setRestaurant(""); setCity(""); setCuisine("");
+      await reloadOwners();
+      onSaved && onSaved();
+    } catch (e) {
+      setErr(String(e.message || e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (p) => {
+    if (!confirm(`Remove ${p} from registered owners?`)) return;
+    const r = await fetch(`/api/owners/${p}`, { method: "DELETE" });
+    if (r.ok) { await reloadOwners(); onSaved && onSaved(); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="card w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line">
+          <div>
+            <div className="micro text-muted">Registry</div>
+            <div className="text-[16px] text-fg font-medium mt-0.5">Register WhatsApp Owner for Auto-Reply</div>
+            <div className="text-[12px] text-muted mt-1">Only registered numbers receive the full Hermes Agent pipeline. Unregistered numbers get the generic "we'll be with you shortly" reply.</div>
+          </div>
+          <button className="btn btn-ghost" onClick={onClose}><IconClose size={14}/></button>
+        </div>
+
+        <div className="p-5 space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <Field label="WhatsApp number (with country code, digits only) *" value={phone} onChange={setPhone} placeholder="919876543210" mono/>
+            <Field label="Owner name *" value={ownerName} onChange={setOwnerName} placeholder="Raja"/>
+            <Field label="Restaurant" value={restaurant} onChange={setRestaurant} placeholder="Spice Garden"/>
+            <Field label="City" value={city} onChange={setCity} placeholder="Coimbatore"/>
+            <Field label="Cuisine type" value={cuisine} onChange={setCuisine} placeholder="South Indian"/>
+          </div>
+          {err && <div className="text-[12px] text-danger">{err}</div>}
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
+            <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+            <button className="btn btn-primary" onClick={submit} disabled={busy}>
+              {busy ? "Saving…" : <><IconPlus size={12}/> Register & enable auto-reply</>}
+            </button>
+          </div>
+        </div>
+
+        <div className="px-5 py-4 border-t border-line">
+          <div className="micro text-muted mb-2">Currently registered ({owners.length})</div>
+          {owners.length === 0 ? (
+            <div className="text-[12px] text-muted">No owners registered yet. Add one above.</div>
+          ) : (
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {owners.map(o => (
+                <div key={o.phone} className="card-flat p-3 flex items-center justify-between">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] text-fg truncate">{o.owner_name || "(unnamed)"}</span>
+                      <Pill tone={o.source === "env" ? "muted" : "acc"}>{o.source}</Pill>
+                    </div>
+                    <div className="mono text-[11px] text-muted mt-0.5">+{o.phone} · {o.restaurant_name || "—"} · {o.city || "—"}</div>
+                  </div>
+                  <button className="btn btn-ghost !text-danger !text-[11px]" onClick={() => remove(o.phone)}><IconClose size={11}/> Remove</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
-function followUpFor(l){
-  if (l.intent === "hot") return "Great. We get ~200 orders/day on weekends, will the agent handle that?";
-  if (l.intent === "support") return "Got it, thanks. Also do you integrate with our POS?";
-  return "Yes please, send a calendar link.";
-}
-function answerFor(l){
-  if (l.intent === "hot") return "Yes — agents are stress-tested up to 600 concurrent. I'm flagging an operator now to walk you through volume pricing.";
-  if (l.intent === "support") return "We integrate with Toast, Lightspeed, Square, and Olo today. Which one are you on?";
-  return "Here's the link: cal.aens.app/demo — choose any 10-min slot. See you soon!";
+
+function Field({ label, value, onChange, placeholder, mono }){
+  return (
+    <label className="block">
+      <span className="micro text-muted block mb-1.5">{label}</span>
+      <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
+             className={"input w-full " + (mono ? "mono" : "")}/>
+    </label>
+  );
 }
 
 Object.assign(window, { Leads });

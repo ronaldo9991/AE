@@ -119,18 +119,13 @@ function LiveFeedPage(){
 }
 
 function LiveFeedExpanded(){
-  // Reuse the LiveFeed component but with more items.
-  // Use the same source but rendered slightly differently.
-  const [items, setItems] = aUseState(window.MOCK.FEED);
+  // Real data: subscribe to /api/leads updates pushed by mockdata.jsx.
+  const [items, setItems] = aUseState(window.MOCK.FEED || []);
   aUseEffect(() => {
-    const id = setInterval(() => {
-      setItems(curr => {
-        const cycle = window.MOCK.FEED[Math.floor(Math.random()*window.MOCK.FEED.length)];
-        const seq = (curr[0]?.seq || 0) + 1;
-        return [{ ...cycle, id: "R-" + (700 + seq), ts: Date.now(), seq }, ...curr].slice(0, 18);
-      });
-    }, 4200);
-    return () => clearInterval(id);
+    const onData = () => setItems((window.MOCK.FEED || []).slice(0, 18));
+    onData();
+    window.addEventListener("aens:data", onData);
+    return () => window.removeEventListener("aens:data", onData);
   }, []);
 
   return (

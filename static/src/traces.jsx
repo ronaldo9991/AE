@@ -3,8 +3,29 @@
 const { useState: tUseState } = React;
 
 function Traces(){
-  const [openIdx, setOpenIdx] = tUseState(2); // Responder open by default (escalated case)
-  const trace = window.MOCK.TRACE;
+  const [openIdx, setOpenIdx] = tUseState(0);
+  const [trace, setTrace] = tUseState(window.MOCK.TRACE);
+  React.useEffect(() => {
+    const onData = () => setTrace(window.MOCK.TRACE);
+    onData();
+    window.addEventListener("aens:data", onData);
+    return () => window.removeEventListener("aens:data", onData);
+  }, []);
+
+  if (!trace) {
+    return (
+      <div className="px-6 py-5 space-y-5">
+        <div>
+          <div className="micro text-muted">Trace</div>
+          <h1 className="font-display text-[26px] font-semibold text-fg leading-tight mt-1">Agent Pipeline · waiting for first message</h1>
+          <div className="text-muted text-[13px] mt-1">No traces yet. Send a WhatsApp message from a registered number to populate this view.</div>
+        </div>
+        <div className="card p-8 text-center text-muted">
+          <div className="text-[13px]">POST <span className="mono text-acc">/hermes/message</span> to trigger the pipeline.</div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="px-6 py-5 space-y-5" data-screen-label="04 Agent Traces">
@@ -58,22 +79,21 @@ function Traces(){
 }
 
 function TraceList({ active }){
-  const items = [
-    { id:"trc_01HRZ4MR8XQ9F3", lead:"R-0481", outcome:"escalated", ago:"3m",  ms:1222 },
-    { id:"trc_01HRZ4MR81PA22", lead:"R-0480", outcome:"success",   ago:"11m", ms:884 },
-    { id:"trc_01HRZ4MR7Y8814", lead:"R-0479", outcome:"success",   ago:"22m", ms:611 },
-    { id:"trc_01HRZ4MR7QC901", lead:"R-0478", outcome:"success",   ago:"31m", ms:1042 },
-    { id:"trc_01HRZ4MR7H1B17", lead:"R-0477", outcome:"success",   ago:"47m", ms:702 },
-    { id:"trc_01HRZ4MR7B30AA", lead:"R-0476", outcome:"escalated", ago:"58m", ms:1410 },
-    { id:"trc_01HRZ4MR730188", lead:"R-0475", outcome:"success",   ago:"1h",  ms:519 },
-    { id:"trc_01HRZ4MR6T01F1", lead:"R-0474", outcome:"error",     ago:"2h",  ms:288 },
-    { id:"trc_01HRZ4MR6N91A0", lead:"R-0473", outcome:"success",   ago:"3h",  ms:944 },
-  ];
+  // Group real traces (from /api/traces) by phone — newest first
+  const raw = (window.MOCK.RAW_TRACES || []);
+  const byPhone = {};
+  for (const t of raw) {
+    if (!byPhone[t.phone]) byPhone[t.phone] = { id: `trc_${t.id}`, lead: `R-${String(Math.abs(hashCode(t.phone)) % 10000).padStart(4,"0")}`, phone: t.phone, ms: 0, outcome: "success", ts: t.created_at };
+    byPhone[t.phone].ms += (t.duration_ms || 0);
+    if (t.level === "err") byPhone[t.phone].outcome = "error";
+    else if (t.level === "warn" && byPhone[t.phone].outcome !== "error") byPhone[t.phone].outcome = "escalated";
+  }
+  const items = Object.values(byPhone).slice(0, 12).map(it => ({ ...it, ago: relTime(new Date(it.ts).getTime()) }));
   return (
     <div className="card overflow-hidden h-fit">
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-line">
         <div className="micro text-muted">Recent traces · 24h</div>
-        <span className="mono text-[10.5px] text-acc">412</span>
+        <span className="mono text-[10.5px] text-acc">{items.length}</span>
       </div>
       <div className="max-h-[600px] overflow-y-auto">
         {items.map(it => {
@@ -297,12 +317,13 @@ function OutcomeStrip({ trace }){
       </div>
       <div className="flex items-center gap-5 mono text-[11.5px]">
         <span className="text-muted">total <span className="text-acc tnum">{trace.total_ms}ms</span></span>
-        <span className="text-muted">tokens <span className="text-fg tnum">2,114</span></span>
-        <span className="text-muted">cost <span className="text-fg tnum">$0.0042</span></span>
-        <span className="text-muted">operator <span className="text-fg">@op_001</span></span>
+        <span className="text-muted">agents <span className="text-fg tnum">{(trace.agents || []).length}</span></span>
+        <span className="text-muted">model <span className="text-fg">hermes3:8b</span></span>
       </div>
     </div>
   );
 }
+
+function hashCode(s){ let h=0; for (const c of String(s||"")) { h = ((h<<5)-h) + c.charCodeAt(0); h |= 0; } return h; }
 
 Object.assign(window, { Traces });

@@ -73,52 +73,58 @@ function StatCard({ eyebrow, value, delta, tone="acc", spark, sparkColor, footer
 }
 
 function StatsRow(){
-  const [activeCount, setActiveCount] = dUseState(27);
+  const [stats, setStats] = dUseState(window.MOCK.STATS);
   dUseEffect(() => {
-    const id = setInterval(() => setActiveCount(c => Math.max(20, Math.min(34, c + (Math.random() > .5 ? 1 : -1)))), 2500);
-    return () => clearInterval(id);
+    const onData = () => setStats({ ...window.MOCK.STATS });
+    onData();
+    window.addEventListener("aens:data", onData);
+    return () => window.removeEventListener("aens:data", onData);
   }, []);
+  const total = stats.totalLeads?.value ?? 0;
+  const active = stats.active?.value ?? 0;
+  const replies = stats.autoReplies?.value ?? 0;
+  const hot = stats.hot?.value ?? 0;
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
       <StatCard
         eyebrow="Total Restaurant Leads"
-        value="1,284"
-        delta="+18.3% · 7d"
+        value={total.toLocaleString()}
+        delta={stats.totalLeads?.delta || "live"}
         tone="acc"
         spark={SPARK_DATA.leads}
         sparkColor="#00ff88"
         icon={<IconLeads size={14}/>}
-        footer={<>+42 new today · <span className="text-fg">12 markets</span></>}
+        footer={<><span className="text-fg">{total}</span> total · live from SQLite</>}
       />
       <StatCard
         eyebrow="Active Conversations"
-        value={String(activeCount).padStart(2,"0")}
-        delta={<span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-acc pulse-acc"/>live · realtime</span>}
+        value={String(active).padStart(2,"0")}
+        delta={<span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-acc pulse-acc"/>live · last 1h</span>}
         tone="acc"
         spark={SPARK_DATA.active}
         sparkColor="#00ff88"
         icon={<IconFeed size={14}/>}
-        footer={<>Avg response <span className="text-fg mono">2.1s</span> · queue <span className="text-fg mono">0</span></>}
+        footer={<>Live · queue <span className="text-fg mono">0</span></>}
       />
       <StatCard
         eyebrow="Auto-Replies Sent · Today"
-        value="412"
-        delta="+62 vs yesterday"
+        value={replies.toLocaleString()}
+        delta={stats.autoReplies?.delta || "today"}
         tone="acc"
         spark={SPARK_DATA.replies}
         sparkColor="#00ff88"
         icon={<IconSparkle size={14}/>}
-        footer={<>94% handled by agents · <span className="text-fg">6% escalated</span></>}
+        footer={<>via <span className="text-fg">Hermes Agent</span> (Nous Research)</>}
       />
       <StatCard
         eyebrow="Hot Leads · needs attention"
-        value="09"
-        delta="3 escalated · 2h SLA"
-        tone="danger"
+        value={String(hot).padStart(2,"0")}
+        delta={stats.hot?.delta || "—"}
+        tone={hot ? "danger" : "muted"}
         spark={SPARK_DATA.hot}
         sparkColor="#ff3b3b"
         icon={<IconBell size={14}/>}
-        footer={<>Oldest: <span className="text-fg">R-0476 · 58m</span></>}
+        footer={<>{hot ? "Escalated to operator" : "No hot leads"}</>}
       />
     </div>
   );
@@ -130,27 +136,22 @@ function LiveFeed(){
   const [paused, setPaused] = dUseState(false);
   const [pulseId, setPulseId] = dUseState(feed[0]?.id);
 
-  // Simulate new inbound messages by rotating through additional canned messages
-  const CANNED = dUseMemo(() => [
-    { owner:"Diego Vargas",  wa:"+54 11 4422 8819", restaurant:"Asado La Boca",     city:"Buenos Aires", preview:"Hola, vimos su mensaje en Instagram. Cuanto cuesta?", intent:"new",     channel:"wa" },
-    { owner:"Faisal Al-Otaibi", wa:"+966 50 998 4421", restaurant:"Al Wadi Kitchen", city:"Jeddah",       preview:"We need urgent reply, customer waiting 20 minutes!", intent:"hot",     channel:"wa" },
-    { owner:"Mei Lin",       wa:"+65 9114 8820",   restaurant:"Lion City Noodle",   city:"Singapore",    preview:"Where is the menu file you sent earlier?",           intent:"support", channel:"wa" },
-    { owner:"Greta Hansen",  wa:"+45 31 90 44 12",  restaurant:"Smørrebrød Hus",    city:"Copenhagen",   preview:"Free trial available?",                              intent:"new",     channel:"tg" },
-  ], []);
-
+  // Real-data: re-render from window.MOCK.FEED whenever mockdata.jsx refreshes from /api/leads.
   dUseEffect(() => {
     if (paused) return;
-    const id = setInterval(() => {
-      setFeed(curr => {
-        const next = CANNED[Math.floor(Math.random()*CANNED.length)];
-        const seq = (curr[0]?.seq || 0) + 1;
-        const newRow = { ...next, id: "R-" + (500 + seq).toString(), ts: Date.now(), seq };
-        setPulseId(newRow.id);
-        return [newRow, ...curr].slice(0, 12);
+    const onData = () => {
+      const next = (window.MOCK.FEED || []).slice(0, 12);
+      setFeed(prev => {
+        const newest = next[0]?.id;
+        const prevTop = prev[0]?.id;
+        if (newest && newest !== prevTop) setPulseId(newest);
+        return next;
       });
-    }, 5200);
-    return () => clearInterval(id);
-  }, [paused, CANNED]);
+    };
+    onData();
+    window.addEventListener("aens:data", onData);
+    return () => window.removeEventListener("aens:data", onData);
+  }, [paused]);
 
   return (
     <div className="card overflow-hidden">
@@ -213,8 +214,8 @@ function LiveFeed(){
       </div>
 
       <div className="px-4 py-2.5 border-t border-line flex items-center justify-between text-[11px] text-muted">
-        <span>Showing newest {feed.length} of <span className="text-fg mono">1,284</span></span>
-        <span className="mono">avg ack <span className="text-acc">412ms</span> · last sync <LiveClock/></span>
+        <span>Showing newest {feed.length} of <span className="text-fg mono">{(window.MOCK.LEADS || []).length}</span></span>
+        <span className="mono">live · last sync <LiveClock/></span>
       </div>
     </div>
   );
@@ -222,27 +223,15 @@ function LiveFeed(){
 
 /* ---------- agent log ---------- */
 function AgentLog(){
-  const [lines, setLines] = dUseState(window.MOCK.AGENT_LOG);
+  const [lines, setLines] = dUseState(window.MOCK.AGENT_LOG || []);
   const ref = dUseRef(null);
 
+  // Reflect real agent traces (polled by mockdata.jsx from /api/traces).
   dUseEffect(() => {
-    const id = setInterval(() => {
-      const variants = [
-        { agent:"orchestrator", level:"info", msg:"inbound wa://+34611... routed → triage" },
-        { agent:"triage",       level:"info", msg:"intent=new_lead confidence=0.86" },
-        { agent:"triage",       level:"tool", msg:"kb.lookup(query=\"price 2 locations\") → 2 hits" },
-        { agent:"responder",    level:"info", msg:"draft generated · 318 tokens" },
-        { agent:"responder",    level:"tool", msg:"wa.send_message(to=+34611...) → ok" },
-        { agent:"broadcast",    level:"tool", msg:"tg.post_card(lead=R-0482) → ok" },
-        { agent:"broadcast",    level:"tool", msg:"tts.synth(voice=hermes-en) → 1.9s ogg" },
-      ];
-      const v = variants[Math.floor(Math.random()*variants.length)];
-      const t = new Date();
-      const p = (n,d=2) => String(n).padStart(d,"0");
-      const ts = `${p(t.getUTCHours())}:${p(t.getUTCMinutes())}:${p(t.getUTCSeconds())}.${p(t.getUTCMilliseconds(),3)}`;
-      setLines(L => [...L.slice(-60), { t: ts, ...v }]);
-    }, 2200);
-    return () => clearInterval(id);
+    const onData = () => setLines(window.MOCK.AGENT_LOG || []);
+    onData();
+    window.addEventListener("aens:data", onData);
+    return () => window.removeEventListener("aens:data", onData);
   }, []);
 
   dUseEffect(() => {
