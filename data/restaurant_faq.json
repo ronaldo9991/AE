@@ -1,0 +1,11 @@
+{
+  "what_is_aens": "AENS is an AI automation company that builds WhatsApp-first AI agents for Indian restaurants. We help you automate customer chats, menu updates, reservations, and Zomato/Swiggy operations so you can focus on running your kitchen.",
+  "whatsapp_automation": "We automate WhatsApp replies for new customer enquiries, table bookings, menu queries, and order tracking. Our AI replies in your tone — Tamil, Hindi, English or mixed — within 2 seconds, 24/7.",
+  "zomato_swiggy": "AENS can integrate with your Zomato and Swiggy dashboards to auto-update menus, track order spikes, and reply to customer reviews. We can also sync your offline menu with both platforms in one tap.",
+  "pricing": "We start with a free 7-day demo on your live WhatsApp number. No upfront cost. Paid plans start at INR 4,999/month per outlet, all-inclusive.",
+  "table_reservation": "Our AI handles reservation confirmations, reminders, and waitlist management entirely on WhatsApp. No app downloads for customers.",
+  "menu_management": "Auto-update your menu via WhatsApp command — just send a voice note or photo and the AI will update Zomato, Swiggy, and your reservation system at once.",
+  "tiffin_service": "For tiffin and home kitchen operators, AENS automates daily menu broadcasts, subscription reminders, UPI payment collection, and delivery confirmations.",
+  "cloud_kitchen": "Cloud kitchens get a unified inbox across all delivery platforms, automated order acknowledgements, and a real-time leaderboard of bestsellers.",
+  "language_support": "We support English, Hindi, Tamil, Telugu, Kannada, Malayalam, Bengali and code-mixed conversation. The AI auto-detects the customer language."
+}
